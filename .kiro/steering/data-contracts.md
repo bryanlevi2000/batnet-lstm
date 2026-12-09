@@ -61,6 +61,10 @@ Sample length varies per pulse. Each sample is resampled onto a fixed time grid 
 - `epoch`: 1-based epoch of the saved model
 - `val_loss`: validation loss of that epoch
 
+## Stage 4 output: duration checkpoint
+
+`train_duration.py` writes `best_model.pt` with the same keys as above, plus `model_type` (`"duration"`). Its `model_args` also holds `time_interval`, `duration_mean` and `duration_std`, so rebuild it with `PulseLSTMDuration(**model_args)`. It has no per-epoch checkpoints. `inference.py` cannot load it, and `inference_duration.py` cannot load a regular checkpoint. The predictions and failed-files CSV formats are the same.
+
 ## Stage 4 output: predictions CSV
 
 Written by `classifier/inference.py` to `config.PREDICTIONS_PATH`. There is one row per pulse found in the WAV and ZC files under `config.TEST_DIR`, in sorted file order, then pulse order. Pulses do not go through class-specific filtering. Samples with NaN are dropped. Columns, in order:

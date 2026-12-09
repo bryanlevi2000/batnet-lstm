@@ -19,8 +19,13 @@ class ZCFileError(Exception):
 
 INFO_POINTER = 0x11A
 
-# File type -> offset of the first data byte.
+# File type -> offset of the first data byte. The Anabat File Format spec fixes it at 0x120 for
+# types 129 to 131. It lists 0x150 for type 132, but real type 132 files (for example the NABat
+# .zc files) carry a variable-length GUANO metadata block after 0x150. Their data pointer at
+# 0x11A then points past it, so for type 132 the pointer is trusted and only checked against
+# this minimum.
 DATA_START = {129: 0x120, 130: 0x120, 131: 0x120, 132: 0x150}
+VARIABLE_DATA_START = {132}
 
 # Point status values in the file: 0 out of range, 1 switched off, 2 normal, 3 main dot.
 KEPT_STATUSES = (2, 3)
@@ -56,7 +61,12 @@ def _read_header(buf):
 
     data_start = _u16(buf, INFO_POINTER)
 
-    if data_start != DATA_START[file_type]:
+    if file_type in VARIABLE_DATA_START:
+        bad_start = not DATA_START[file_type] <= data_start <= len(buf)
+    else:
+        bad_start = data_start != DATA_START[file_type]
+
+    if bad_start:
         raise ZCFileError(f"bad data start 0x{data_start:x} for type {file_type}")
 
     if len(buf) < data_start:

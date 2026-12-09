@@ -5,7 +5,7 @@
 # ============================================================
 
 # Recordings are found recursively. WAV files, .zc files and files ending in "#" (Anabat ZC files) are all read.
-INPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Bat Recordings (Call Library)\All Calls by Dataset (Original, All files)\Bat Call Library - Kim & Chris\EPFU"
+INPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Bat Recordings (Call Library)\Subsets for Development\model_training\120226V1_finetune"
 NUM_WORKERS = 8
 
 # ============================================================
@@ -61,7 +61,7 @@ FMAX_RANGES = (10000, 130000)
 
 METRIC_FC_PROPORTION = 0.33 # Fc can only occur in this last proportion of the call in time
 METRIC_KNEE_PROPORTION = 0.1 # Knee cannot occur in this first proportion of the call in time
-METRIC_OUTPUT_FILE = r"C:\Users\Students\Box\BatNET 2024-2026\Bryan Files\Working\111626V1_training_data\mytluc_metrics_output.csv"
+METRIC_OUTPUT_FILE = r"C:\Users\Students\Desktop\meeting-prep\metrics\reference_metrics\MYTSOD_metrics.csv"
 
 # ============================================================
 # Stage 2: Preprocessing
@@ -104,26 +104,26 @@ SHARD_NO_PULSE_FILES_PATH = r"C:\Users\Students\Desktop\Working\model_training_1
 # Stage 4: Classifier
 # ============================================================
 
-TRAIN_SHARD_DIR = r"C:\Users\Students\Desktop\Working\model_training_111326V1\shards" # Parent directory of where the training shards are located
-CLASSIFIER_OUTPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V1\2_Classifier" # Folder where classifier and log are written
+TRAIN_SHARD_DIR = r"C:\Users\Students\Desktop\Working\model_training_120226V1_finetune\shards" # Parent directory of where the training shards are located
+CLASSIFIER_OUTPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\2_Classifier" # Folder where classifier and log are written
 
-FEATURE_COLUMNS = ["freq_hz"] # Subset of NORMALIZATION_COLUMNS to use for training
+FEATURE_COLUMNS = ["freq_hz", "slope"] # Subset of NORMALIZATION_COLUMNS to use for training
 BATCH_SIZE = 128
 HIDDEN_SIZE = 128
-NUM_LAYERS = 4
+NUM_LAYERS = 2
 LEARNING_RATE = 0.001
 DROPOUT = 0.2
 ATTENTION_DROPOUT = 0.2
 TARGET_REPLICATION_ALPHA = 0.0 # 0 disables target replication
 NUM_EPOCHS = 200
-MAX_SEQUENCE_LENGTH = 300 # Longer samples are truncated to the first N steps
+MAX_SEQUENCE_LENGTH = 200 # Longer samples are truncated to the first N steps
 PATIENCE = 20
 WEIGHT_DECAY = 1e-3
 RAM_RESERVE_GB = 4
 
 # Learning rate schedule. "none" keeps LEARNING_RATE constant for the whole run.
 # "plateau" multiplies the learning rate by LR_FACTOR each time the validation loss has gone
-# LR_PATIENCE + 1 epochs in a row without a new best. Keep PATIENCE (early stopping) well above
+# LR_PATIENCE + 1 epochs in a row without a new best. Keep PATIENCE (early stopping) well aboves
 # LR_PATIENCE + 1, or training stops before the reductions can help.
 LR_SCHEDULER = "plateau" # "none" or "plateau"
 LR_FACTOR = 0.7 # Plateau: each reduction multiplies the learning rate by this (between 0 and 1)
@@ -133,20 +133,20 @@ LR_MIN = 1e-5 # Plateau: the learning rate is never reduced below this
 # --------------------- INVESTIGATION (temporary, see INVESTIGATION_CHANGES.md) ---------------------
 
 SEED = 1 # None disables seeding; set per epoch as SEED + epoch
-GRAD_CLIP_NORM = 1.0 # Max total gradient norm; None disables clipping (experiment only)
+GRAD_CLIP_NORM = 2.0 # Max total gradient norm; None disables clipping (experiment only)
 DIAG_LOG_EVERY = 100 # Write a step_diagnostics.csv row every N optimizer steps
-SAVE_EVERY_EPOCH = True # Save epochs/epoch_XXX.pt (model + optimizer) after every epoch
+SAVE_EVERY_EPOCH = False # Save epochs/epoch_XXX.pt (model + optimizer) after every epoch
 RESUME_FROM = None # Path to an epochs/epoch_XXX.pt to branch from; None starts fresh
 
 # --------------------- Inference ---------------------
 
-TEST_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Bat Recordings (Call Library)\Subsets for Development\Test Sets\kim-chris_usfws_12" # WAV and ZC files to predict; each file's parent folder is its ground truth
-CHECKPOINT_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V1\2_Classifier\run_20261120_171706\best_model.pt" # Model used by inference.py
-PREDICTIONS_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\predictions.csv"
-FAILED_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\failed_files.csv" # Files that could not be processed
-NO_PULSE_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\no_pulse_files.csv" # Files that were read but gave no predictions
+TEST_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Bat Recordings (Call Library)\Subsets for Development\Test Sets\usfws_13" # WAV and ZC files to predict; each file's parent folder is its ground truth
+CHECKPOINT_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\2_Classifier\run_20261209_160250\best_model.pt" # Model used by inference.py
+PREDICTIONS_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\predictions.csv"
+FAILED_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\failed_files.csv" # Files that could not be processed
+NO_PULSE_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\no_pulse_files.csv" # Files that were read but gave no predictions
 
 # validation_inference.py: validation files listed in TRAIN_SHARD_DIR, found under INPUT_DIR
-VAL_PREDICTIONS_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\val_predictions.csv"
-VAL_FAILED_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\val_failed_files.csv"
-VAL_NO_PULSE_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\112026V2\4_Outputs\val_no_pulse_files.csv"
+VAL_PREDICTIONS_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\val_predictions.csv"
+VAL_FAILED_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\val_failed_files.csv"
+VAL_NO_PULSE_FILES_PATH = r"C:\Users\Students\Box\BatNET 2024-2026\Models\120826V1\4_Outputs\val_no_pulse_files.csv"

@@ -16,6 +16,10 @@ Folder: `classifier/`. An LSTM that labels each pulse with a class. All settings
 | `train.py` | Entry point: `python classifier/train.py` |
 | `inference.py` | Entry point: `python classifier/inference.py`. Also defines `run(file_paths, predictions_path, failed_path, no_pulse_path)` |
 | `validation_inference.py` | Entry point: `python classifier/validation_inference.py` |
+| `model_duration.py` | `PulseLSTMDuration`: the duration variant of `PulseLSTM` (see "Duration variant") |
+| `train_duration.py` | Entry point: `python classifier/train_duration.py` |
+| `inference_duration.py` | Entry point: `python classifier/inference_duration.py`. Also defines `run(...)` with the same signature as `inference.run` |
+| `validation_inference_duration.py` | Entry point: `python classifier/validation_inference_duration.py` |
 
 Run all scripts from the project root. `train.py` does not import from the inference scripts, and they don't import from it. `validation_inference.py` reuses `inference.run`. Only `train.py` uses `dataset.py`.
 
@@ -53,6 +57,20 @@ Run all scripts from the project root. `train.py` does not import from the infer
 - Unreadable metadata lines are skipped and counted. The script raises an error if the readable validation lines don't match the manifest's validation sample count.
 - `metadata.jsonl` only lists files that kept at least one pulse after class filtering during the shard build. Validation files with no surviving pulses are not included.
 - Writes `VAL_PREDICTIONS_PATH`, `VAL_FAILED_FILES_PATH` and `VAL_NO_PULSE_FILES_PATH`, in the same formats as `PREDICTIONS_PATH`, `FAILED_FILES_PATH` and `NO_PULSE_FILES_PATH`.
+
+## Duration variant
+
+`model_duration.py`, `train_duration.py`, `inference_duration.py` and `validation_inference_duration.py` are the same as the regular modules except that the normalized pulse duration is concatenated to the attention-pooled vector, so the heads take `hidden_size + 1` inputs.
+
+- The duration is `(length - 1) * time_interval` microseconds, where `length` is the sample's number of time steps. It is calculated inside the model from `lengths`, so shards, `dataset.py` and the preprocessing stay unchanged. It is quantized to the PCHIP grid, and it is capped when `MAX_SEQUENCE_LENGTH` truncates a sample.
+- It is z-scored with the mean and population std of the training split's sample durations, computed by `train_duration.py::duration_stats` at the start of training. The mean, std and `time_interval` (`config.PCHIP_TIME_INTERVAL`) are stored in the checkpoint's `model_args`. `normalization_stats.json` is not used for duration.
+- With `TARGET_REPLICATION_ALPHA > 0`, the duration is repeated at every time step before the step heads.
+- `PulseLSTMDuration` keeps the attribute names `lstm`, `norm`, `attention` and `heads`, like `PulseLSTM`.
+- The new modules use the same config keys as the regular ones (`CLASSIFIER_OUTPUT_DIR`, `CHECKPOINT_PATH`, `PREDICTIONS_PATH`, and so on). Change them between a regular run and a duration run.
+- `train_duration.py` imports `make_scheduler` and `run_epoch` from `train.py`. `inference_duration.py` imports `find_input_files`, `stream` and `write_batch` from `inference.py`. A change to those functions affects both versions. `run_epoch` still applies `GRAD_CLIP_NORM`.
+- `train_duration.py` uses `config.SEED` like `train.py` (it imports `seed_epoch`): seeding before the model is built, a seeded generator for the training shuffle, deterministic cuDNN, and a reseed at the start of every epoch. It has no step diagnostics, per-epoch checkpoints or resume. Its checkpoint has `"model_type": "duration"`.
+- `inference_duration.py` raises an error if the checkpoint has no `model_type: "duration"`, or if its `time_interval` differs from `config.PCHIP_TIME_INTERVAL`.
+- Training shards only hold pulses inside each class's duration range (`pulse_class_filters.json`), and inference applies no class filtering. Duration can therefore partly encode the class in training and validation. Compare `validation_inference_duration.py` results, not the training log's validation accuracy, against the regular model.
 
 Checkpoint and CSV formats are in `data-contracts.md`.
 

@@ -4,8 +4,8 @@ Run from the project root: python classifier/train_duration.py
 Same as train.py, except for the model (model_duration.PulseLSTMDuration) and the
 duration normalization: the mean and std of the training samples' durations are
 computed at the start and saved in the checkpoint's model_args. Seeding (config.SEED)
-works as in train.py. Step diagnostics, per-epoch checkpoints and resume are not
-part of this script.
+and gradient clipping (config.GRAD_CLIP_NORM) work as in train.py. Per-epoch checkpoints
+and resume are not part of this script.
 """
 
 import json

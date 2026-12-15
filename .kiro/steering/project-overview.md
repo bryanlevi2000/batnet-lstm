@@ -11,7 +11,7 @@ Data flows through four stages in this order. Each stage reads the output of the
 | 1. Zero-crossing (ZC) extraction | `zc/` | Built | `python zc/pipeline.py` (the `main()` function returns in-memory results only; see the zc steering file) | Pulse point data per input file |
 | 2. Preprocessing | `preprocess/` | Built | `python preprocess/pipeline.py` | Normalized per-pulse CSVs in `config.OUTPUT_DIR`, plus `pulse_rejection_summary.csv`, a failed-files CSV and a no-pulse-files CSV |
 | 3. Dataset creation | `dataset_creation/` | Built | `python dataset_creation/build_shards.py` | Resumable NumPy shards, `class_mapping.json`, `metadata.jsonl`, `manifest.jsonl` in `config.SHARD_PARENT_DIR`, plus `pulse_rejection_summary.csv`, a failed-files CSV and a no-pulse-files CSV |
-| 4. Classifier | `classifier/` | Built | `python classifier/train.py`, `python classifier/inference.py`, `python classifier/validation_inference.py` | Run folder with `training_log.txt` and `best_model.pt` in `config.CLASSIFIER_OUTPUT_DIR`; predictions, failed-files and no-pulse-files CSVs for the test set and the validation set |
+| 4. Classifier | `classifier/` | Built | `python classifier/train.py`, `python classifier/inference.py`, `python classifier/validation_inference.py` | Run folder with `training_log.txt` and `best_model.pt` in `config.CLASSIFIER_OUTPUT_DIR`, plus per-epoch checkpoints in `epochs/` when `SAVE_EVERY_EPOCH` is on; predictions, failed-files and no-pulse-files CSVs for the test set and the validation set |
 
 Stage details live in their own steering files:
 - `zc-stage.md` for `zc/`
@@ -25,9 +25,23 @@ Stage details live in their own steering files:
 All tunable parameters and absolute paths live in `config.py` at the project root. Each stage imports `config` and reads from it.
 
 - Do not hardcode paths, thresholds, or feature lists in stage code. Add them to `config.py`.
-- Paths in `config.py` are Windows absolute paths under `C:\Users\Students\...`. Use `pathlib.Path` and raw strings when editing them.
+- Paths in `config.py` are Windows absolute paths. Use `pathlib.Path` and raw strings when editing them.
 - `NUM_WORKERS` controls the process pool size in every stage.
 - Changing any parameter that affects features (ZC settings, PCHIP interval, feature columns, normalization) invalidates existing outputs. Regenerate downstream stages after such a change.
+
+## Config values are temporary
+
+This is an experimental codebase. The user runs different experiments, conversions and metric calculations every day, and changes `config.py` between them: input, shard and output paths, feature columns, hyperparameters, and flags such as `SEED`, `GRAD_CLIP_NORM`, `SAVE_EVERY_EPOCH` and `RESUME_FROM`. The user keeps track of the current values.
+
+- The current values in `config.py` are not part of the codebase's design. Do not treat them as correct or as set in stone, do not change them unless asked, and do not report them as mistakes. Examples that are not bugs: two shard directories that point at different datasets, a feature list that differs from an older doc, a flag that is switched off.
+- Do not write current config values into steering files: no feature columns or feature counts, no paths, no hyperparameter values, no normalization statistics numbers. Refer to the setting by name (`FEATURE_COLUMNS`, `NORMALIZATION_COLUMNS`, `PCHIP_TIME_INTERVAL`) and describe how the code behaves for any value.
+
+## Reviewing and cleaning up the codebase
+
+When asked to check or clean up the codebase, the question is "does the code run and behave as documented once `config.py` is set correctly", not "does it run with the values in `config.py` right now".
+
+- Report: code that fails or behaves wrongly for a valid config, broken imports, code that contradicts the steering files, steering files that describe behavior the code no longer has, dead code, and leftover temporary code.
+- Do not report: any current value in `config.py`, or an output folder or checkpoint that does not exist yet.
 
 ## Running the pipeline
 
@@ -37,7 +51,7 @@ Recommended order for a full run:
 
 1. `preprocess/get_normalization_stats.py` (only when the feature set or the training data changes; it writes `preprocess/normalization_stats.json`)
 2. `preprocess/pipeline.py`
-3. `dataset_creation/build_shards.py` on the training files with `VAL_RATIO > 0`, writing to `TRAIN_SHARD_DIR`
+3. `dataset_creation/build_shards.py` on the training files with `VAL_RATIO > 0`, writing to `SHARD_PARENT_DIR`. The classifier reads `TRAIN_SHARD_DIR`, a separate setting, so point it at the shards to train on.
 4. `classifier/train.py`
 5. `classifier/inference.py` on the files in `TEST_DIR`, after pointing `CHECKPOINT_PATH` at a run's `best_model.pt`. It runs stages 1 and 2 internally, without class filtering, and writes no shards.
 6. Optional: `classifier/validation_inference.py`, which runs the same pipeline on the validation files. `INPUT_DIR` must still point at the training files.

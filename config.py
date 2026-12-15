@@ -130,13 +130,12 @@ LR_FACTOR = 0.7 # Plateau: each reduction multiplies the learning rate by this (
 LR_PATIENCE = 5 # Plateau: reduce after this many + 1 epochs without a new best validation loss
 LR_MIN = 1e-5 # Plateau: the learning rate is never reduced below this
 
-# --------------------- INVESTIGATION (temporary, see INVESTIGATION_CHANGES.md) ---------------------
+# --------------------- Seeding, gradient clipping, resume ---------------------
 
 SEED = 1 # None disables seeding; set per epoch as SEED + epoch
-GRAD_CLIP_NORM = 2.0 # Max total gradient norm; None disables clipping (experiment only)
-DIAG_LOG_EVERY = 100 # Write a step_diagnostics.csv row every N optimizer steps
-SAVE_EVERY_EPOCH = False # Save epochs/epoch_XXX.pt (model + optimizer) after every epoch
-RESUME_FROM = None # Path to an epochs/epoch_XXX.pt to branch from; None starts fresh
+GRAD_CLIP_NORM = 2.0 # Max total gradient norm; None disables clipping
+SAVE_EVERY_EPOCH = False # Save epochs/epoch_XXX.pt (model + optimizer + scheduler) after every epoch
+RESUME_FROM = None # Path to an epochs/epoch_XXX.pt to continue from; None starts fresh
 
 # --------------------- Inference ---------------------
 

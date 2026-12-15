@@ -16,11 +16,12 @@ Each positive `pulse_id` in a file's preprocessed output is one sample. Its feat
 `find_input_files` splits by input file (WAV or ZC), never by pulse.
 
 - Files are grouped by class (parent folder). Within each class they are shuffled with `random.Random(f"{SPLIT_SEED}:{class_name}")`, so the split is stable across runs.
-- With `VAL_RATIO > 0`, each class keeps at least one training WAV. Validation gets `round(len * VAL_RATIO)`, capped at `len - 1`.
+- With `VAL_RATIO > 0`, each class keeps at least one training file. Validation gets `round(len * VAL_RATIO)` files, at least 1 and at most `len - 1`. A class with a single file has no validation file.
 - All pulses from one file stay in one split. Keep it that way, or pulses from the same recording leak between train and validation. If the same recording exists as both a WAV and a ZC file in the input folder, the two are separate files and can land in different splits. Keep only one copy of each recording.
 
 ## Shard writing and resume
 
+- Output goes to `config.SHARD_PARENT_DIR`. The classifier reads `config.TRAIN_SHARD_DIR`, which is a separate setting.
 - `SHARD_NUM_SAMPLES` caps samples per shard. A shard is written when it fills, and the remainder is written at the end of each split.
 - Each shard writes three `.npy` files to temp names, appends its metadata lines to `metadata.jsonl`, renames the temp files, then appends one line to `manifest.jsonl`. The manifest line is the commit point.
 - On startup, `load_progress` truncates `manifest.jsonl` and `metadata.jsonl` to the last complete entry. It counts how many samples each WAV already contributed and skips them.

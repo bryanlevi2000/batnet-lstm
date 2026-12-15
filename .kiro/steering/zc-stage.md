@@ -43,7 +43,7 @@ Implemented in `zc/pipeline.py`. `process_file(path)` is `process_points(load_po
 
 ## Anabat ZC files
 
-`zc/zc_loader.py` ports the loader in `Anabat File Format.pdf` and `C++Loader.txt` (project root). It reads file types 129 to 132.
+`zc/zc_loader.py` ports the reference Anabat ZC loader. The format notes it follows are not in the repo. It reads file types 129 to 132.
 
 - Interval bytes become cumulative times in microseconds. The first and second points have no frequency and are dropped.
 - Each point's frequency is `divratio * 1e6 / (T[t] - T[t-2])`, which matches the WAV extraction.

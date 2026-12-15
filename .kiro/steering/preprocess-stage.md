@@ -26,7 +26,7 @@ ZC files have NaN amplitude. The stats ignore non-finite values, so ZC files add
 
 - Re-run it when `NORMALIZATION_COLUMNS`, the filter file, or the input data changes.
 - `normalize_dataframe` raises an error if the std is zero or not finite. Do not work around that by adding a small epsilon without asking.
-- Current stats in `normalization_stats.json`: `freq_hz` mean 33384.97, std 5695.54; `amplitude` mean 555.32, std 618.11. The file also has `slope` and `position`, which are not normalized today.
+- `normalization_stats.json` needs a `mean` and `std` for every column in `NORMALIZATION_COLUMNS`. `normalize_dataframe` normalizes exactly those columns, and ignores any extra entries in the file.
 
 ## Rules for this stage
 

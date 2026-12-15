@@ -14,7 +14,7 @@ Written by `preprocess/pipeline.py` to `config.OUTPUT_DIR`, mirroring the folder
 - One CSV per input file (WAV or ZC), named `<full file name>.csv` (for example `recording.wav.csv` or `H9140021.26#.csv`), in the matching class subfolder. The full name keeps files that share a stem apart.
 - Files that fail and files with zero pulses are not written. They are listed in `config.PREPROCESS_FAILED_FILES_PATH` (`file`, `error`) and `config.PREPROCESS_NO_PULSE_FILES_PATH` (`file`).
 - One row per pulse point. Columns include `time_us`, `freq_hz`, `amplitude`, `pulse_id`, `status`, `slope`, `position`.
-- `freq_hz` and `amplitude` are already z-score normalized using `preprocess/normalization_stats.json`. Do not normalize them again.
+- The columns in `config.NORMALIZATION_COLUMNS` are already z-score normalized using `preprocess/normalization_stats.json`. Do not normalize them again.
 - `pulse_id` identifies each pulse within a file. Values greater than 0 are real pulses.
 - Rejection counts per class are written to `config.PULSE_FILTERED_REJECTION_FILE`. `dataset_creation/build_shards.py` writes the same file, in the same format, to the same path. Whichever script runs last overwrites it. Columns: `class`, `total_pulses`, `accepted`, `rejected`, `rejected_fmin`, `rejected_fmax`, `rejected_fc`, `rejected_duration`. A pulse can fail more than one filter, so the `rejected_*` columns can add up to more than `rejected`.
 
@@ -39,11 +39,11 @@ SHARD_PARENT_DIR/
 
 Array contents for one shard:
 
-- `features`: float32, shape `(total_time_steps, n_features)`. All samples in the shard are concatenated along the first axis. `n_features` is `len(config.NORMALIZATION_COLUMNS)`, currently 2, in the order `freq_hz`, `amplitude`.
+- `features`: float32, shape `(total_time_steps, n_features)`. All samples in the shard are concatenated along the first axis. `n_features` is `len(config.NORMALIZATION_COLUMNS)`, and the columns are in the order of that list.
 - `offsets`: int64, shape `(num_samples + 1,)`. Sample `i` is `features[offsets[i]:offsets[i+1]]`. The first value is 0.
 - `labels`: int64, shape `(num_samples,)`. Integer class label for each sample.
 
-Sample length varies per pulse. Each sample is resampled onto a fixed time grid (`config.PCHIP_TIME_INTERVAL`, currently 100 us), so its length depends on pulse duration. Any model must handle variable-length sequences, for example with padding plus a mask or with packed sequences.
+Sample length varies per pulse. Each sample is resampled onto a fixed time grid (`config.PCHIP_TIME_INTERVAL`, in microseconds), so its length depends on pulse duration. Any model must handle variable-length sequences, for example with padding plus a mask or with packed sequences.
 
 `metadata.jsonl` fields per sample: `split`, `wav_path` (relative to `INPUT_DIR`, POSIX style), `pulse_id`, `label`, `num_time_steps`, `shard`, `sample_index`. Use `wav_path` to trace a sample back to its recording. The field name is kept for compatibility with existing shards. It holds the path of any input file, WAV or ZC.
 
@@ -60,6 +60,15 @@ Sample length varies per pulse. Each sample is resampled onto a fixed time grid 
 - `class_mapping`: class name to label index, from the training shard dir
 - `epoch`: 1-based epoch of the saved model
 - `val_loss`: validation loss of that epoch
+
+## Stage 4 output: per-epoch checkpoint
+
+`epochs/epoch_XXX.pt` in the run folder, written by `classifier/train.py` when `SAVE_EVERY_EPOCH` is true and read when `RESUME_FROM` is set. It's a dict saved with `torch.save`. It has the same keys as `best_model.pt` (`model_state` is the state at the end of that epoch, not the best epoch), plus:
+
+- `optimizer_state`: AdamW state dict, including the current learning rate
+- `scheduler_state`: `ReduceLROnPlateau` state dict, or `None` when `LR_SCHEDULER` is `"none"`
+- `best_loss`: best validation loss so far
+- `epochs_without_improvement`: early-stopping counter
 
 ## Stage 4 output: duration checkpoint
 
@@ -104,7 +113,7 @@ WAV and ZC files both produce a DataFrame with `time_us`, `freq_hz` and `amplitu
 
 ## Normalization statistics
 
-`preprocess/normalization_stats.json` holds the mean and standard deviation for each feature. The file also contains `slope` and `position` entries that are not used in shards today. The features used are the ones listed in `config.NORMALIZATION_COLUMNS`. Keep the stats file and that list in sync.
+`preprocess/normalization_stats.json` holds the mean, standard deviation and count for each feature. It needs an entry for every column in `config.NORMALIZATION_COLUMNS`. It can hold extra entries, which are ignored. Keep the stats file and that list in sync.
 
 `classifier/inference.py` reads this file at run time, and the checkpoint doesn't store the stats. Regenerating the file changes the inputs every existing checkpoint sees. Retrain after regenerating it.
 

@@ -1,13 +1,12 @@
 """Train the classifier. Run from the project root: python classifier/train.py"""
 
 import json
-import random  # INVESTIGATION
+import random
 import sys
-import time  # INVESTIGATION
 from datetime import datetime
 from pathlib import Path
 
-import numpy as np  # INVESTIGATION
+import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
@@ -17,7 +16,6 @@ sys.path.insert(0, str(ROOT))
 
 import config
 from dataset import PulseDataset, collate_fn, load_split
-from diagnostics import Diagnostics  # INVESTIGATION
 from model import PulseLSTM
 
 
@@ -26,13 +24,17 @@ LOGGED_SETTINGS = [
     "LEARNING_RATE", "DROPOUT", "ATTENTION_DROPOUT", "TARGET_REPLICATION_ALPHA",
     "NUM_EPOCHS", "MAX_SEQUENCE_LENGTH", "PATIENCE", "WEIGHT_DECAY",
     "LR_SCHEDULER", "LR_FACTOR", "LR_PATIENCE", "LR_MIN",
-    "SEED", "GRAD_CLIP_NORM", "DIAG_LOG_EVERY", "SAVE_EVERY_EPOCH", "RESUME_FROM",  # INVESTIGATION
+    "SEED", "GRAD_CLIP_NORM", "SAVE_EVERY_EPOCH", "RESUME_FROM",
 ]
 
 
-# INVESTIGATION: seeding. Reseeded at the start of every epoch so that a run resumed
-# from an epoch checkpoint sees the same shuffle order and dropout masks as the original.
 def seed_epoch(seed, epoch, generator):
+    """Seed every random source with seed + epoch.
+
+    Reseeding at the start of every epoch means a run resumed from an epoch checkpoint
+    sees the same shuffle order and dropout masks as the original run.
+    """
+
     random.seed(seed + epoch)
     np.random.seed(seed + epoch)
     torch.manual_seed(seed + epoch)
@@ -65,8 +67,7 @@ def step_loss(step_logits, y, lengths):
     return (loss.masked_fill(~mask, 0).sum(dim=1) / lengths).mean()
 
 
-def run_epoch(model, loader, device, n_classes, alpha, optimizer=None,
-              diag=None, epoch=None, class_counts=None):  # INVESTIGATION: diag, epoch, class_counts
+def run_epoch(model, loader, device, n_classes, alpha, optimizer=None):
     """Train when an optimizer is given, otherwise validate. Returns (loss, accuracy %)."""
 
     training = optimizer is not None
@@ -95,31 +96,14 @@ def run_epoch(model, loader, device, n_classes, alpha, optimizer=None,
                 optimizer.zero_grad()
                 loss.backward()
 
-                # INVESTIGATION: gradient norm (and optional clipping) plus step diagnostics.
-                params = [p for p in model.parameters() if p.grad is not None]
                 if config.GRAD_CLIP_NORM:
-                    grad_norm = torch.nn.utils.clip_grad_norm_(params, config.GRAD_CLIP_NORM)
-                else:
-                    grad_norm = torch.nn.utils.get_total_norm([p.grad for p in params])
-                log_now = diag is not None and diag.start_step()
-                if log_now:
-                    diag.before_update(model)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), config.GRAD_CLIP_NORM)
 
                 optimizer.step()
-
-                if diag is not None:  # INVESTIGATION
-                    diag.after_update(
-                        model, epoch, loss, grad_norm, pooled_logits, labels, x, lengths, log_now
-                    )
 
             total_loss += loss.item() * len(labels)
             correct += (pooled_logits.argmax(dim=1) == labels).sum().item()
             count += len(labels)
-
-            if class_counts is not None:  # INVESTIGATION: per-class validation accuracy
-                hits = labels[pooled_logits.argmax(dim=1) == labels]
-                class_counts[:, 0] += torch.bincount(hits, minlength=n_classes).cpu()
-                class_counts[:, 1] += torch.bincount(labels, minlength=n_classes).cpu()
 
     return total_loss / count, 100 * correct / count
 
@@ -140,11 +124,11 @@ def main():
     if config.LR_SCHEDULER == "plateau" and not 0 < config.LR_FACTOR < 1:
         raise ValueError(f"LR_FACTOR must be between 0 and 1, got {config.LR_FACTOR}.")
 
-    # INVESTIGATION: seeding and deterministic cuDNN.
+    # Seed before the model is built, and use deterministic cuDNN kernels.
     generator = None
     if config.SEED is not None:
-        seed_epoch(config.SEED, 0, torch.Generator())
         generator = torch.Generator()
+        seed_epoch(config.SEED, 0, generator)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
 
@@ -179,7 +163,7 @@ def main():
             collate_fn=collate_fn,
             num_workers=0,
             pin_memory=True,
-            generator=generator if split == "train" else None,  # INVESTIGATION
+            generator=generator if split == "train" else None,
         )
         for split, data in datasets.items()
     }
@@ -201,9 +185,9 @@ def main():
 
     best_loss = float("inf")
     epochs_without_improvement = 0
+    start_epoch = 1
 
-    # INVESTIGATION: resume from an epoch checkpoint (model + optimizer state).
-    start_epoch, start_step = 1, 0
+    # Resume from an epoch checkpoint (model and optimizer state), always into a new run folder.
     if config.RESUME_FROM:
         state = torch.load(config.RESUME_FROM, map_location=device)
         if state["model_args"] != model_args or state["class_mapping"] != class_mapping:
@@ -226,7 +210,6 @@ def main():
             scheduler.factor, scheduler.patience = config.LR_FACTOR, config.LR_PATIENCE
             scheduler.min_lrs = [config.LR_MIN] * len(optimizer.param_groups)
         start_epoch = state["epoch"] + 1
-        start_step = state["step"]
         best_loss = state["best_loss"]
         epochs_without_improvement = state["epochs_without_improvement"]
 
@@ -234,7 +217,7 @@ def main():
     run_dir.mkdir(parents=True)
     log_path = run_dir / "training_log.txt"
     checkpoint_path = run_dir / "best_model.pt"
-    epoch_dir = run_dir / "epochs"  # INVESTIGATION
+    epoch_dir = run_dir / "epochs"
     if config.SAVE_EVERY_EPOCH:
         epoch_dir.mkdir()
 
@@ -253,38 +236,24 @@ def main():
     if alpha > 0:
         log("note: train loss includes the target replication term; val loss is pooled only")
 
-    if config.RESUME_FROM:  # INVESTIGATION
-        log(f"resumed after epoch {start_epoch - 1} (step {start_step}), "
-            f"best val loss so far {best_loss:.4f}, patience {epochs_without_improvement}/{config.PATIENCE}")
+    if config.RESUME_FROM:
+        log(f"resumed after epoch {start_epoch - 1}, best val loss so far {best_loss:.4f}, "
+            f"patience {epochs_without_improvement}/{config.PATIENCE}")
 
     log("")
 
-    # INVESTIGATION
-    class_names = sorted(class_mapping, key=class_mapping.get)
-    diag = Diagnostics(run_dir, config.DIAG_LOG_EVERY, config.GRAD_CLIP_NORM, class_names, start_step)
-
     for epoch in range(start_epoch, config.NUM_EPOCHS + 1):
 
-        if config.SEED is not None:  # INVESTIGATION
+        if config.SEED is not None:
             seed_epoch(config.SEED, epoch, generator)
-        started = time.time()  # INVESTIGATION
-        diag.lr = optimizer.param_groups[0]["lr"]  # INVESTIGATION: learning rate used this epoch
-        class_counts = torch.zeros(n_classes, 2, dtype=torch.int64)  # INVESTIGATION
 
-        train_loss, train_acc = run_epoch(
-            model, loaders["train"], device, n_classes, alpha, optimizer, diag=diag, epoch=epoch
-        )
-        val_loss, val_acc = run_epoch(
-            model, loaders["validation"], device, n_classes, alpha, class_counts=class_counts
-        )
+        train_loss, train_acc = run_epoch(model, loaders["train"], device, n_classes, alpha, optimizer)
+        val_loss, val_acc = run_epoch(model, loaders["validation"], device, n_classes, alpha)
 
         log(
             f"epoch {epoch}/{config.NUM_EPOCHS} | "
             f"train loss {train_loss:.4f} acc {train_acc:.1f}% | "
             f"val loss {val_loss:.4f} acc {val_acc:.1f}%"
-        )
-        diag.write_epoch(  # INVESTIGATION
-            epoch, train_loss, train_acc, val_loss, val_acc, time.time() - started, class_counts
         )
 
         if val_loss < best_loss:
@@ -318,7 +287,7 @@ def main():
             if lr != lr_before:
                 log(f"learning rate reduced to {lr:.2e}")
 
-        # INVESTIGATION: per-epoch checkpoint with optimizer state, usable as RESUME_FROM.
+        # Per-epoch checkpoint with optimizer and scheduler state, usable as RESUME_FROM.
         if config.SAVE_EVERY_EPOCH:
             torch.save({
                 "model_state": model.state_dict(),
@@ -329,7 +298,6 @@ def main():
                 "max_sequence_length": config.MAX_SEQUENCE_LENGTH,
                 "class_mapping": class_mapping,
                 "epoch": epoch,
-                "step": diag.step,
                 "val_loss": val_loss,
                 "best_loss": best_loss,
                 "epochs_without_improvement": epochs_without_improvement,
@@ -339,7 +307,6 @@ def main():
             log(f"early stopping: no improvement for {config.PATIENCE} epochs")
             break
 
-    diag.close()  # INVESTIGATION
     log(f"best val loss {best_loss:.4f}, checkpoint: {checkpoint_path}")
 
 

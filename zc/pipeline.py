@@ -32,6 +32,7 @@ from .pulse_metrics import (
     calculate_fmin,
     calculate_tstart,
     calculate_tend,
+    calculate_quality,
 )
 
 
@@ -44,6 +45,7 @@ METRIC_COLUMNS = [
     "fmin_hz",
     "tstart_us",
     "tend_us",
+    "quality",
 ]
 
 
@@ -158,6 +160,7 @@ def calculate_all_metrics(pulses_df):
         ("fmin_hz", calculate_fmin),
         ("tstart_us", calculate_tstart),
         ("tend_us", calculate_tend),
+        ("quality", calculate_quality),
     ]
 
     for column, func in simple_metrics:

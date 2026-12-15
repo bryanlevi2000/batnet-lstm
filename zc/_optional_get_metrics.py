@@ -32,6 +32,7 @@ from pulse_metrics import (
     calculate_fmin,
     calculate_tstart,
     calculate_tend,
+    calculate_quality,
 )
 
 
@@ -182,6 +183,7 @@ def process_file_to_metrics(source_path):
     df_fmin = calculate_fmin(df_valid).rename(columns={"fmin_hz": "fmin"})
     df_tstart = calculate_tstart(df_valid).rename(columns={"tstart_us": "tstart"})
     df_tend = calculate_tend(df_valid).rename(columns={"tend_us": "tend"})
+    df_quality = calculate_quality(df_valid)
     
     # Keep original column name "fc_idx" so calculate_knee can read it
     df_fc = calculate_fc(df_valid, fc_prop)
@@ -201,6 +203,7 @@ def process_file_to_metrics(source_path):
     metrics_df = metrics_df.merge(df_knee, on="pulse_id", how="left")
     metrics_df = metrics_df.merge(df_tstart, on="pulse_id", how="left")
     metrics_df = metrics_df.merge(df_tend, on="pulse_id", how="left")
+    metrics_df = metrics_df.merge(df_quality, on="pulse_id", how="left")
 
     # Insert file path column at the front
     metrics_df.insert(0, "file", str(source_path))

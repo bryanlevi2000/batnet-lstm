@@ -133,3 +133,20 @@ def calculate_tend(df: pd.DataFrame) -> pd.DataFrame:
     """Return the end time in microseconds for each pulse."""
     tend = df.groupby("pulse_id", sort=False)["time_us"].last()
     return tend.reset_index(name="tend_us")
+
+
+def _pulse_quality(freqs: pd.Series) -> float:
+    """Return the mean smoothness over the intervals of one pulse."""
+    f = freqs.to_numpy(dtype=float)
+    if len(f) < 3:
+        return np.nan
+    # Smoothness of each interior point: distance from the mean of its neighbors.
+    smoothness = np.abs(f[1:-1] - (f[:-2] + f[2:]) / 2) / f[1:-1]
+    # Intervals = number of points - 1.
+    return smoothness.sum() / (len(f) - 1)
+
+
+def calculate_quality(df: pd.DataFrame) -> pd.DataFrame:
+    """Return the quality (average smoothness) for each pulse."""
+    quality = df.groupby("pulse_id", sort=False)["freq_hz"].agg(_pulse_quality)
+    return quality.reset_index(name="quality")

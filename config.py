@@ -6,13 +6,13 @@
 
 # Recordings are found recursively. WAV files, .zc files and files ending in "#" (Anabat ZC files) are all read.
 INPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Bat Recordings (Call Library)\Subsets for Development\model_training\120226V1_finetune"
-NUM_WORKERS = 8
+NUM_WORKERS = 18
 
 # ============================================================
 # Stage 1: ZC Extraction
 # ============================================================
 
-OUTPUT_DIR = r"C:\Users\Students\Desktop\Working\zc"
+OUTPUT_DIR = r"C:\Users\Students\Desktop\myle_investigation\MYTSOD_finetune120226V1"
 
 # Output mode - specify "individual" to have one CSV per pulse,
 # or "combined" to have one CSV per input file
@@ -61,7 +61,7 @@ FMAX_RANGES = (10000, 130000)
 
 METRIC_FC_PROPORTION = 0.33 # Fc can only occur in this last proportion of the call in time
 METRIC_KNEE_PROPORTION = 0.1 # Knee cannot occur in this first proportion of the call in time
-METRIC_OUTPUT_FILE = r"C:\Users\Students\Desktop\meeting-prep\metrics\reference_metrics\MYTSOD_metrics.csv"
+METRIC_OUTPUT_FILE = r"C:\Users\Students\Box\BatNET 2024-2026\Bryan Files\Working\myle_investigation\metrics\metrics.csv" # Output file for pulse metrics (freq_hz, amplitude, slope, position)
 
 # ============================================================
 # Stage 2: Preprocessing

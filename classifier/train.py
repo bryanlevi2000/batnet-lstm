@@ -16,12 +16,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import config
-from dataset import PulseDataset, collate_fn, load_split
+from dataset import PulseDataset, check_head_metrics, collate_fn, load_split
 from model import PulseLSTM
 
 
 LOGGED_SETTINGS = [
-    "TRAIN_SHARD_DIR", "FEATURE_COLUMNS", "BATCH_SIZE", "HIDDEN_SIZE", "NUM_LAYERS",
+    "TRAIN_SHARD_DIR", "FEATURE_COLUMNS", "HEAD_METRICS", "BATCH_SIZE", "HIDDEN_SIZE", "NUM_LAYERS",
     "LEARNING_RATE", "DROPOUT", "ATTENTION_DROPOUT", "TARGET_REPLICATION_ALPHA",
     "NUM_EPOCHS", "MAX_SEQUENCE_LENGTH", "PATIENCE", "WEIGHT_DECAY",
     "LR_SCHEDULER", "LR_FACTOR", "LR_PATIENCE", "LR_MIN",
@@ -55,6 +55,29 @@ def make_scheduler(optimizer):
     )
 
 
+def column_stats(array, names):
+    """Mean and population std of each column of a 2D array, as lists of floats.
+
+    Computed one column at a time in float64, so the temporary copy is one column, not the array.
+    """
+
+    mean, std = [], []
+
+    for j, name in enumerate(names):
+
+        column = array[:, j]
+        m = float(column.mean(dtype=np.float64))
+        s = float(column.std(dtype=np.float64))
+
+        if not (np.isfinite(m) and np.isfinite(s) and s > 0):
+            raise ValueError(f"Invalid statistics for {name}: mean={m}, std={s}.")
+
+        mean.append(m)
+        std.append(s)
+
+    return mean, std
+
+
 def step_loss(step_logits, labels, lengths):
     """Cross-entropy at every real time step, averaged per sample, then over the batch."""
 
@@ -83,19 +106,20 @@ def run_epoch(model, loader, device, alpha, optimizer=None, desc=None):
 
     with torch.set_grad_enabled(training), tqdm(loader, desc=desc, unit="batch", leave=False) as bar:
 
-        for x, lengths, labels in bar:
+        for x, lengths, metrics, labels in bar:
 
             x = x.to(device, non_blocking=True)
+            metrics = metrics.to(device, non_blocking=True)
             labels = labels.to(device, non_blocking=True)
 
             if training and alpha > 0:
-                pooled_logits, step_logits = model(x, lengths, return_steps=True)
+                pooled_logits, step_logits = model(x, lengths, metrics, return_steps=True)
                 loss = (
                     alpha * step_loss(step_logits, labels, lengths)
                     + (1 - alpha) * F.cross_entropy(pooled_logits, labels)
                 )
             else:
-                pooled_logits = model(x, lengths)
+                pooled_logits = model(x, lengths, metrics)
                 loss = F.cross_entropy(pooled_logits, labels)
 
             if training:
@@ -134,6 +158,9 @@ def main():
     if config.LR_SCHEDULER == "plateau" and not 0 < config.LR_FACTOR < 1:
         raise ValueError(f"LR_FACTOR must be between 0 and 1, got {config.LR_FACTOR}.")
 
+    check_head_metrics(config.HEAD_METRICS)
+    head_metrics = list(config.HEAD_METRICS)
+
     # Seed before the model is built, and use deterministic cuDNN kernels.
     generator = None
     if config.SEED is not None:
@@ -153,8 +180,8 @@ def main():
 
     for split in ("train", "validation"):
 
-        features, offsets, labels, _ = load_split(
-            shard_dir, split, config.FEATURE_COLUMNS, config.MAX_SEQUENCE_LENGTH
+        features, offsets, labels, metrics, _ = load_split(
+            shard_dir, split, config.FEATURE_COLUMNS, config.MAX_SEQUENCE_LENGTH, head_metrics
         )
 
         if len(labels) == 0:
@@ -163,7 +190,7 @@ def main():
                 "Training needs train and validation splits (build shards with VAL_RATIO > 0)."
             )
 
-        datasets[split] = PulseDataset(features, offsets, labels)
+        datasets[split] = PulseDataset(features, offsets, labels, metrics)
 
     loaders = {
         split: DataLoader(
@@ -187,6 +214,18 @@ def main():
         "dropout": config.DROPOUT,
         "attention_dropout": config.ATTENTION_DROPOUT,
     }
+
+    # Normalization statistics come from the kept, truncated training samples only.
+    # The model z-scores its raw inputs with them.
+    model_args["feature_mean"], model_args["feature_std"] = column_stats(
+        datasets["train"].features.numpy(), config.FEATURE_COLUMNS
+    )
+
+    if head_metrics:
+        model_args["metric_mean"], model_args["metric_std"] = column_stats(
+            datasets["train"].metrics.numpy(), head_metrics
+        )
+
     model = PulseLSTM(**model_args).to(device)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=config.LEARNING_RATE, weight_decay=config.WEIGHT_DECAY
@@ -200,10 +239,14 @@ def main():
     # Resume from an epoch checkpoint (model and optimizer state), always into a new run folder.
     if config.RESUME_FROM:
         state = torch.load(config.RESUME_FROM, map_location=device)
-        if state["model_args"] != model_args or state["class_mapping"] != class_mapping:
+        if (
+            state["model_args"] != model_args
+            or state["class_mapping"] != class_mapping
+            or state.get("head_metrics", []) != head_metrics
+        ):
             raise ValueError(
-                f"RESUME_FROM {config.RESUME_FROM} was trained with different model_args or "
-                "class_mapping than the current config."
+                f"RESUME_FROM {config.RESUME_FROM} was trained with different model_args, "
+                "class_mapping or head_metrics than the current config."
             )
         model.load_state_dict(state["model_state"])
         optimizer.load_state_dict(state["optimizer_state"])  # includes the checkpoint's current learning rate
@@ -243,6 +286,12 @@ def main():
     log(f"train samples: {len(datasets['train']):,}")
     log(f"validation samples: {len(datasets['validation']):,}")
 
+    for i, name in enumerate(config.FEATURE_COLUMNS):
+        log(f"feature {name} mean {model_args['feature_mean'][i]:.4f}, std {model_args['feature_std'][i]:.4f} (training samples)")
+
+    for i, name in enumerate(head_metrics):
+        log(f"head metric {name} mean {model_args['metric_mean'][i]:.4f}, std {model_args['metric_std'][i]:.4f} (training samples)")
+
     if alpha > 0:
         log("note: train loss includes the target replication term; val loss is pooled only")
 
@@ -280,6 +329,7 @@ def main():
                 "model_state": model.state_dict(),
                 "model_args": model_args,
                 "feature_columns": list(config.FEATURE_COLUMNS),
+                "head_metrics": head_metrics,
                 "max_sequence_length": config.MAX_SEQUENCE_LENGTH,
                 "class_mapping": class_mapping,
                 "epoch": epoch,
@@ -310,6 +360,7 @@ def main():
                 "scheduler_state": scheduler.state_dict() if scheduler is not None else None,
                 "model_args": model_args,
                 "feature_columns": list(config.FEATURE_COLUMNS),
+                "head_metrics": head_metrics,
                 "max_sequence_length": config.MAX_SEQUENCE_LENGTH,
                 "class_mapping": class_mapping,
                 "epoch": epoch,

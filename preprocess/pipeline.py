@@ -28,8 +28,6 @@ from pchip import pchip_resample_pulses
 
 from features import process_pulse_dataframe
 
-from normalize import normalize_dataframe
-
 
 # ---------------------------------------------------------------------
 # Configuration
@@ -87,19 +85,23 @@ def initialize_worker(filter_config_path):
 # Process one input file (WAV or ZC)
 # ---------------------------------------------------------------------
 
-def _result(file_path, status, dataframe=None, rejection_stats=None, error=None):
+def _result(file_path, status, dataframe=None, metrics=None, rejection_stats=None, error=None):
     """
     Build the result of one file.
 
     status is "processed" (rejection_stats is set, and dataframe is None
     when class filtering removed every pulse), "no_pulses" (the file was
     read but gave zero pulses) or "failed" (error is set).
+
+    metrics holds the raw stage 1 metrics (one row per accepted pulse)
+    whenever dataframe is set.
     """
 
     return {
         "file_path": str(file_path),
         "status": status,
         "dataframe": dataframe,
+        "metrics": metrics,
         "rejection_stats": rejection_stats,
         "error": error,
     }
@@ -107,7 +109,7 @@ def _result(file_path, status, dataframe=None, rejection_stats=None, error=None)
 
 def _process_input_file_unsafe(file_path):
     """
-    Process one input file and normalize its resulting features.
+    Process one input file into raw (not normalized) per-pulse features.
 
     Raises an exception if the file cannot be read or processed.
     """
@@ -120,7 +122,7 @@ def _process_input_file_unsafe(file_path):
     class_name = Path(file_path).parent.name
 
     # Apply class-specific pulse filtering.
-    filtered_pulses, _, rejection_stats = filter_file_pulses(
+    filtered_pulses, filtered_metrics, rejection_stats = filter_file_pulses(
         pulses_df,
         metrics_df,
         class_name,
@@ -151,18 +153,11 @@ def _process_input_file_unsafe(file_path):
     if features_df.empty:
         return _result(file_path, "no_pulses")
 
-    # Apply z-score normalization.
-    normalized_df = normalize_dataframe(
-        features_df
-    )
-
-    if normalized_df.empty:
-        return _result(file_path, "no_pulses")
-
     return _result(
         file_path,
         "processed",
-        dataframe=normalized_df,
+        dataframe=features_df,
+        metrics=filtered_metrics,
         rejection_stats=rejection_stats,
     )
 
@@ -347,7 +342,7 @@ def main():
             exist_ok=True,
         )
 
-        # Save normalized features.
+        # Save raw features.
         df.to_csv(
             csv_path,
             index=False,

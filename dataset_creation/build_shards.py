@@ -34,6 +34,8 @@ import preprocess.pipeline as pipeline
 
 from zc.input_files import iter_input_files, write_file_lists
 
+from zc.pipeline import METRIC_COLUMNS
+
 from filtering import save_rejection_summary
 
 
@@ -43,6 +45,9 @@ from filtering import save_rejection_summary
 
 SPLIT_SEED = 42
 TASKS_PER_WORKER = 4
+
+# Raw stage 1 metrics stored per sample, in this column order, in each shard's metrics array.
+SHARD_METRIC_COLUMNS = [c for c in METRIC_COLUMNS if c != "pulse_id"]
 
 
 # ---------------------------------------------------------------------
@@ -199,6 +204,7 @@ def write_shard(
     output_dir,
     features,
     labels,
+    metrics,
     metadata,
     file_counts,
     metadata_path,
@@ -242,6 +248,11 @@ def write_shard(
             labels,
             dtype=np.int64
         ),
+
+        # Shape (num_samples, len(SHARD_METRIC_COLUMNS)), raw values.
+        "metrics": np.stack(
+            metrics
+        ).astype(np.float32, copy=False),
     }
 
     temporary = {}
@@ -315,6 +326,11 @@ def write_shard(
             "file_counts": dict(file_counts),
 
             "metadata_end": metadata_end,
+
+            # Raw feature column order. Its presence also marks the features as raw.
+            "feature_columns": list(config.SHARD_FEATURE_COLUMNS),
+
+            "metric_columns": SHARD_METRIC_COLUMNS,
         }
 
         with manifest_path.open("ab") as handle:
@@ -363,6 +379,7 @@ def process_split(
 
     features = []
     labels = []
+    metrics = []
     metadata = []
 
     file_counts = defaultdict(int)
@@ -470,6 +487,15 @@ def process_split(
 
                     dataframe = result["dataframe"]
 
+                    # Raw metrics of every accepted pulse, by pulse_id.
+
+                    metrics_by_pulse = dict(zip(
+                        result["metrics"]["pulse_id"].astype(int),
+                        result["metrics"][SHARD_METRIC_COLUMNS].to_numpy(
+                            dtype=np.float32
+                        ),
+                    ))
+
                     # Each positive pulse_id represents one sample.
 
                     for pulse_id, pulse in dataframe.groupby(
@@ -481,7 +507,7 @@ def process_split(
                             continue
 
                         sample = pulse[
-                            config.NORMALIZATION_COLUMNS
+                            config.SHARD_FEATURE_COLUMNS
                         ].to_numpy(
                             dtype=np.float32
                         )
@@ -499,6 +525,8 @@ def process_split(
                         features.append(sample)
 
                         labels.append(label)
+
+                        metrics.append(metrics_by_pulse[int(pulse_id)])
 
                         metadata.append({
 
@@ -526,6 +554,7 @@ def process_split(
                                 output_dir,
                                 features,
                                 labels,
+                                metrics,
                                 metadata,
                                 file_counts,
                                 metadata_path,
@@ -536,6 +565,7 @@ def process_split(
 
                             features = []
                             labels = []
+                            metrics = []
                             metadata = []
 
                             file_counts = defaultdict(int)
@@ -550,6 +580,7 @@ def process_split(
             output_dir,
             features,
             labels,
+            metrics,
             metadata,
             file_counts,
             metadata_path,
@@ -648,7 +679,7 @@ def main():
 
     print(f"Validation files: {len(val_files):,}")
 
-    print(f"Features: {config.NORMALIZATION_COLUMNS}")
+    print(f"Features (raw): {config.SHARD_FEATURE_COLUMNS}")
 
     print(f"Samples per shard: {config.SHARD_NUM_SAMPLES:,}")
 

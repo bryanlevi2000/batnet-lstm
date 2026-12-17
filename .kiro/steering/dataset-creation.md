@@ -9,7 +9,7 @@ Folder: `dataset_creation/`. The main script is `build_shards.py`. It runs stage
 
 ## What one sample is
 
-Each positive `pulse_id` in a file's preprocessed output is one sample. Its features are the `NORMALIZATION_COLUMNS` values, in order, for every time step of that pulse. Its label is the integer for the file's class folder. ZC files have NaN `amplitude`, so their samples are dropped at training time if `amplitude` is in `FEATURE_COLUMNS`.
+Each positive `pulse_id` in a file's preprocessed output is one sample. Its features are the raw `SHARD_FEATURE_COLUMNS` values, in order, for every time step of that pulse. The manifest entry of each shard records that order in `feature_columns`. Shards are not normalized; `classifier/train.py` computes the statistics. Its metrics row is the pulse's raw `SHARD_METRIC_COLUMNS` values from the `metrics` entry of the preprocessing result, matched by `pulse_id`. Its label is the integer for the file's class folder. ZC files have NaN `amplitude`, so their samples are dropped at training time if `amplitude` is in `FEATURE_COLUMNS`.
 
 ## Splitting
 
@@ -23,7 +23,7 @@ Each positive `pulse_id` in a file's preprocessed output is one sample. Its feat
 
 - Output goes to `config.SHARD_PARENT_DIR`. The classifier reads `config.TRAIN_SHARD_DIR`, which is a separate setting.
 - `SHARD_NUM_SAMPLES` caps samples per shard. A shard is written when it fills, and the remainder is written at the end of each split.
-- Each shard writes three `.npy` files to temp names, appends its metadata lines to `metadata.jsonl`, renames the temp files, then appends one line to `manifest.jsonl`. The manifest line is the commit point.
+- Each shard writes four `.npy` files (`features`, `offsets`, `labels`, `metrics`) to temp names, appends its metadata lines to `metadata.jsonl`, renames the temp files, then appends one line to `manifest.jsonl`. The manifest line is the commit point.
 - On startup, `load_progress` truncates `manifest.jsonl` and `metadata.jsonl` to the last complete entry. It counts how many samples each WAV already contributed and skips them.
 - Resume depends on deterministic file order (`iter_input_files` sorts files and folders) and unchanged config. If you change the feature set, filters, or `SHARD_NUM_SAMPLES` between runs, resume mixes old and new data. Write to a new `SHARD_PARENT_DIR` instead.
 - `class_mapping.json` is loaded and extended on each run. Existing labels are never reassigned. Do not edit the file by hand unless you also rebuild the shards.
@@ -40,5 +40,6 @@ Output format is in `data-contracts.md`.
 
 - Keep the write order: arrays, then metadata, then manifest. Do not change it, since resume depends on it.
 - Do not parallelize the writer. Only the WAV processing runs in `ProcessPoolExecutor`.
-- Keep `features` float32 and `labels` and `offsets` int64.
+- Keep `features` and `metrics` float32 and `labels` and `offsets` int64.
+- Do not resume into a shard folder built before the `metrics` array existed. Write to a new `SHARD_PARENT_DIR`.
 - Use `np.save` with `allow_pickle=False`.

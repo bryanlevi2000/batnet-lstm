@@ -75,12 +75,10 @@ PCHIP_TIME_INTERVAL = 100  # microseconds
 PREPROCESS_FAILED_FILES_PATH = r"C:\Users\Students\Desktop\Working\zc\preprocess_failed_files.csv"
 PREPROCESS_NO_PULSE_FILES_PATH = r"C:\Users\Students\Desktop\Working\zc\preprocess_no_pulse_files.csv"
 
-# preprocess/get_normalization_stats.py: same two lists
-STATS_FAILED_FILES_PATH = r"C:\Users\Students\Desktop\Working\zc\stats_failed_files.csv"
-STATS_NO_PULSE_FILES_PATH = r"C:\Users\Students\Desktop\Working\zc\stats_no_pulse_files.csv"
-
+# Raw per-time-step feature columns written to the shards, in this order (not normalized;
+# train.py z-scores FEATURE_COLUMNS with training-split stats stored in the checkpoint).
 # Currently, the possible features we can include are freq_hz, amplitude, slope, position
-NORMALIZATION_COLUMNS = [
+SHARD_FEATURE_COLUMNS = [
     "freq_hz",
     "amplitude",
     "slope",
@@ -107,7 +105,13 @@ SHARD_NO_PULSE_FILES_PATH = r"C:\Users\Students\Desktop\Working\model_training_1
 TRAIN_SHARD_DIR = r"C:\Users\Students\Desktop\Working\model_training_121726V1\shards" # Parent directory of where the training shards are located
 CLASSIFIER_OUTPUT_DIR = r"C:\Users\Students\Box\BatNET 2024-2026\Models\121826V1\2_Classifier" # Folder where classifier and log are written
 
-FEATURE_COLUMNS = ["freq_hz", "slope", "position"] # Subset of NORMALIZATION_COLUMNS to use for training
+FEATURE_COLUMNS = ["freq_hz", "slope", "position"] # Subset of the shards' SHARD_FEATURE_COLUMNS to use for training
+
+# Per-pulse metrics appended to the attention-pooled vector before the classifier head.
+# Any of fc_freq_hz, knee_freq_hz, duration_us, fmax_hz, fmin_hz, quality. [] disables.
+# Raw values come from the shards (exact, not from the PCHIP grid) and are z-scored with
+# training-split stats stored in the checkpoint. Pulses with NaN in a chosen metric are dropped.
+HEAD_METRICS = []
 BATCH_SIZE = 128
 HIDDEN_SIZE = 128
 NUM_LAYERS = 2

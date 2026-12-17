@@ -14,7 +14,7 @@ Written by `preprocess/pipeline.py` to `config.OUTPUT_DIR`, mirroring the folder
 - One CSV per input file (WAV or ZC), named `<full file name>.csv` (for example `recording.wav.csv` or `H9140021.26#.csv`), in the matching class subfolder. The full name keeps files that share a stem apart.
 - Files that fail and files with zero pulses are not written. They are listed in `config.PREPROCESS_FAILED_FILES_PATH` (`file`, `error`) and `config.PREPROCESS_NO_PULSE_FILES_PATH` (`file`).
 - One row per pulse point. Columns include `time_us`, `freq_hz`, `amplitude`, `pulse_id`, `status`, `slope`, `position`.
-- The columns in `config.NORMALIZATION_COLUMNS` are already z-score normalized using `preprocess/normalization_stats.json`. Do not normalize them again.
+- All values are raw (not normalized).
 - `pulse_id` identifies each pulse within a file. Values greater than 0 are real pulses.
 - Rejection counts per class are written to `config.PULSE_FILTERED_REJECTION_FILE`. `dataset_creation/build_shards.py` writes the same file, in the same format, to the same path. Whichever script runs last overwrites it. Columns: `class`, `total_pulses`, `accepted`, `rejected`, `rejected_fmin`, `rejected_fmax`, `rejected_fc`, `rejected_duration`. A pulse can fail more than one filter, so the `rejected_*` columns can add up to more than `rejected`.
 
@@ -33,15 +33,17 @@ SHARD_PARENT_DIR/
     train_000000_features.npy
     train_000000_offsets.npy
     train_000000_labels.npy
+    train_000000_metrics.npy
     ...
   validation/                 only created when config.VAL_RATIO > 0
 ```
 
 Array contents for one shard:
 
-- `features`: float32, shape `(total_time_steps, n_features)`. All samples in the shard are concatenated along the first axis. `n_features` is `len(config.NORMALIZATION_COLUMNS)`, and the columns are in the order of that list.
+- `features`: float32, shape `(total_time_steps, n_features)`, raw (not normalized) values. All samples in the shard are concatenated along the first axis. The columns are `config.SHARD_FEATURE_COLUMNS` at build time, in that order, and each manifest entry lists them in `feature_columns`. The classifier reads column positions from the manifest, not from the config. Shards built by the old pipeline hold features normalized with the removed `normalization_stats.json` and have no `feature_columns`; `load_split` rejects them.
 - `offsets`: int64, shape `(num_samples + 1,)`. Sample `i` is `features[offsets[i]:offsets[i+1]]`. The first value is 0.
 - `labels`: int64, shape `(num_samples,)`. Integer class label for each sample.
+- `metrics`: float32, shape `(num_samples, n_metrics)`. Raw (not normalized) stage 1 metrics of each sample, from `calculate_all_metrics`. The columns are `build_shards.SHARD_METRIC_COLUMNS` (every `zc.pipeline.METRIC_COLUMNS` entry except `pulse_id`), and each manifest entry lists them in `metric_columns`. Values can be NaN when a metric could not be calculated. Shards built before this array existed have no `metrics` file and no `metric_columns`; they only work with an empty `HEAD_METRICS`.
 
 Sample length varies per pulse. Each sample is resampled onto a fixed time grid (`config.PCHIP_TIME_INTERVAL`, in microseconds), so its length depends on pulse duration. Any model must handle variable-length sequences, for example with padding plus a mask or with packed sequences.
 
@@ -54,8 +56,9 @@ Sample length varies per pulse. Each sample is resampled onto a fixed time grid 
 `best_model.pt`, written by `classifier/train.py` to its run folder. It's a dict saved with `torch.save`:
 
 - `model_state`: `PulseLSTM` state dict from the best epoch
-- `model_args`: constructor kwargs; rebuild with `PulseLSTM(**model_args)`
+- `model_args`: constructor kwargs; rebuild with `PulseLSTM(**model_args)`. It holds `feature_mean` and `feature_std`, one value per `feature_columns` entry, from the training split. With head metrics it also holds `metric_mean` and `metric_std`, one value per head metric. Checkpoints without `feature_mean` were trained on normalized shards; `inference.py` rejects them.
 - `feature_columns`: `FEATURE_COLUMNS` used for training
+- `head_metrics`: `HEAD_METRICS` used for training, in the order the head sees them. Older checkpoints do not have this key; treat it as an empty list.
 - `max_sequence_length`: `MAX_SEQUENCE_LENGTH` used for training
 - `class_mapping`: class name to label index, from the training shard dir
 - `epoch`: 1-based epoch of the saved model
@@ -70,13 +73,9 @@ Sample length varies per pulse. Each sample is resampled onto a fixed time grid 
 - `best_loss`: best validation loss so far
 - `epochs_without_improvement`: early-stopping counter
 
-## Stage 4 output: duration checkpoint
-
-`train_duration.py` writes `best_model.pt` with the same keys as above, plus `model_type` (`"duration"`). Its `model_args` also holds `time_interval`, `duration_mean` and `duration_std`, so rebuild it with `PulseLSTMDuration(**model_args)`. It has no per-epoch checkpoints. `inference.py` cannot load it, and `inference_duration.py` cannot load a regular checkpoint. The predictions and failed-files CSV formats are the same.
-
 ## Stage 4 output: predictions CSV
 
-Written by `classifier/inference.py` to `config.PREDICTIONS_PATH`. There is one row per pulse found in the WAV and ZC files under `config.TEST_DIR`, in sorted file order, then pulse order. Pulses do not go through class-specific filtering. Samples with NaN are dropped. Columns, in order:
+Written by `classifier/inference.py` to `config.PREDICTIONS_PATH`. There is one row per pulse found in the WAV and ZC files under `config.TEST_DIR`, in sorted file order, then pulse order. Pulses do not go through class-specific filtering. Samples with NaN in the features or in the checkpoint's head metrics are dropped. Columns, in order:
 
 1. `file`: full input file path
 2. `pulse_id`
@@ -100,7 +99,6 @@ Paths in `config.py`:
 | Script | Failed files | No-pulse files |
 |---|---|---|
 | `preprocess/pipeline.py` | `PREPROCESS_FAILED_FILES_PATH` | `PREPROCESS_NO_PULSE_FILES_PATH` |
-| `preprocess/get_normalization_stats.py` | `STATS_FAILED_FILES_PATH` | `STATS_NO_PULSE_FILES_PATH` |
 | `dataset_creation/build_shards.py` | `SHARD_FAILED_FILES_PATH` | `SHARD_NO_PULSE_FILES_PATH` |
 | `classifier/inference.py` | `FAILED_FILES_PATH` | `NO_PULSE_FILES_PATH` |
 | `classifier/validation_inference.py` | `VAL_FAILED_FILES_PATH` | `VAL_NO_PULSE_FILES_PATH` |
@@ -113,15 +111,9 @@ WAV and ZC files both produce a DataFrame with `time_us`, `freq_hz` and `amplitu
 
 ## Normalization statistics
 
-`preprocess/normalization_stats.json` holds the mean, standard deviation and count for each feature. It needs an entry for every column in `config.NORMALIZATION_COLUMNS`. It can hold extra entries, which are ignored. Keep the stats file and that list in sync.
-
-`classifier/inference.py` reads this file at run time, and the checkpoint doesn't store the stats. Regenerating the file changes the inputs every existing checkpoint sees. Retrain after regenerating it.
+Every stage up to and including the shards stores raw values. `classifier/train.py` computes the mean and population std of each `FEATURE_COLUMNS` column (over the kept training samples after `MAX_SEQUENCE_LENGTH` truncation) and each `HEAD_METRICS` metric (over the kept training samples). The validation split is not used. The statistics are saved in the checkpoint's `model_args`, and `PulseLSTM` applies them in `forward`, so training and inference use the same values.
 
 ## Changing the feature set
 
-Adding or removing a feature requires all of the following:
-
-1. Update `config.NORMALIZATION_COLUMNS`.
-2. Regenerate `normalization_stats.json` with `get_normalization_stats.py`.
-3. Rerun `preprocess/pipeline.py` and `build_shards.py` into a new output directory. Existing shards have the old width and are not compatible.
-4. Set `FEATURE_COLUMNS` to a subset of the new list and retrain. The model input size follows `len(FEATURE_COLUMNS)`.
+- Using a different subset of the stored columns needs only a change to `FEATURE_COLUMNS` and a new training run.
+- Adding a new feature column means adding it to `config.SHARD_FEATURE_COLUMNS` and rebuilding the shards into a new `SHARD_PARENT_DIR`. Existing shards do not have the new column.

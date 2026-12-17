@@ -48,7 +48,7 @@ Implemented in `zc/pipeline.py`. `process_file(path)` is `process_points(load_po
 - Interval bytes become cumulative times in microseconds. The first and second points have no frequency and are dropped.
 - Each point's frequency is `divratio * 1e6 / (T[t] - T[t-2])`, which matches the WAV extraction.
 - A point is dropped if its status is 0 (out of range) or 1 (switched off), or if its frequency is outside the detector range (the loader's `t_min` and `t_max`). Status 2 (normal) and 3 (main dot) are kept.
-- `amplitude` is NaN, because the files hold no amplitude. NaN amplitude passes through PCHIP and normalization unchanged. Training and inference drop samples with NaN in the chosen `FEATURE_COLUMNS`, so do not put `amplitude` in `FEATURE_COLUMNS` when training on ZC files.
+- `amplitude` is NaN, because the files hold no amplitude. NaN amplitude passes through PCHIP unchanged. Training and inference drop samples with NaN in the chosen `FEATURE_COLUMNS`, so do not put `amplitude` in `FEATURE_COLUMNS` when training on ZC files.
 - A bad header (unknown type, wrong pointers, `RES1` or division ratio out of range, or a truncated header) raises `ZCFileError`. That is a failed file.
 - A file that ends partway through the data keeps the points read before the end. A valid file with no points returns an empty DataFrame, which is a no-pulse file.
 - The same cleanup thresholds in `config.py` apply to WAV and ZC files.
@@ -70,7 +70,8 @@ A file where class filtering removes every pulse is not a no-pulse file. Those a
 - Keep the int16 scaling step in `load_wav_points`. Removing it changes the amplitude and frequency behavior of the extraction thresholds.
 - Metric thresholds for pulse acceptance live in `config.py`, not in the module code.
 - Both loaders must return the columns `time_us`, `freq_hz`, `amplitude`, sorted by time, with a default integer index.
-- `classifier/inference.py`, `preprocess/pipeline.py`, and `preprocess/get_normalization_stats.py` call `process_file`. Keep its name and its `(pulses_df, metrics_df)` return value.
+- `classifier/inference.py` and `preprocess/pipeline.py` call `process_file`. Keep its name and its `(pulses_df, metrics_df)` return value.
+- `dataset_creation/build_shards.py` stores every `METRIC_COLUMNS` entry except `pulse_id` in the shards, and `config.HEAD_METRICS` and checkpoints refer to these names. Renaming a metric column breaks existing shards and checkpoints that use it.
 
 ## Known gaps (verify before relying on them)
 

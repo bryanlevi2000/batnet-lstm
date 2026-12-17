@@ -101,7 +101,7 @@ def write_batch(model, batch, classes, output_path):
             "pulse_id": [pulse_id for _, pulse_id, _ in batch],
             "ground_truth": [path.parent.name for path, _, _ in batch],
         }),
-        pd.DataFrame(torch.sigmoid(logits).numpy(), columns=classes),
+        pd.DataFrame(torch.softmax(logits, dim=1).numpy(), columns=classes),
         pd.DataFrame(logits.numpy(), columns=[f"{name}_logit" for name in classes]),
     ], axis=1).to_csv(output_path, mode="a", header=False, index=False)
 

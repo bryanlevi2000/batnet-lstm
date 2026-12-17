@@ -81,7 +81,7 @@ Written by `classifier/inference.py` to `config.PREDICTIONS_PATH`. There is one 
 1. `file`: full input file path
 2. `pulse_id`
 3. `ground_truth`: input file parent folder name
-4. One column per class, named with the class name, holding the sigmoid confidence
+4. One column per class, named with the class name, holding the softmax probability (the class columns of a row sum to 1)
 5. One `<class>_logit` column per class, holding the raw logit
 
 Both per-class groups are ordered by the checkpoint's label index.

@@ -10,6 +10,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
+from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -54,12 +55,14 @@ def make_scheduler(optimizer):
     )
 
 
-def step_loss(step_logits, y, lengths):
-    """BCE at every real time step, averaged per sample, then over the batch."""
+def step_loss(step_logits, labels, lengths):
+    """Cross-entropy at every real time step, averaged per sample, then over the batch."""
 
-    loss = F.binary_cross_entropy_with_logits(
-        step_logits, y[:, None, :].expand_as(step_logits), reduction="none"
-    ).mean(dim=2)
+    steps = step_logits.size(1)
+
+    loss = F.cross_entropy(
+        step_logits.transpose(1, 2), labels[:, None].expand(-1, steps), reduction="none"
+    )
 
     lengths = lengths.to(loss.device)
     mask = torch.arange(loss.size(1), device=loss.device)[None, :] < lengths[:, None]
@@ -67,30 +70,33 @@ def step_loss(step_logits, y, lengths):
     return (loss.masked_fill(~mask, 0).sum(dim=1) / lengths).mean()
 
 
-def run_epoch(model, loader, device, n_classes, alpha, optimizer=None):
-    """Train when an optimizer is given, otherwise validate. Returns (loss, accuracy %)."""
+def run_epoch(model, loader, device, alpha, optimizer=None, desc=None):
+    """Train when an optimizer is given, otherwise validate. Returns (loss, accuracy %).
+
+    A progress bar (labelled desc) counts batches and shows the running loss and accuracy.
+    It is cleared when the epoch ends.
+    """
 
     training = optimizer is not None
     model.train(training)
     total_loss = correct = count = 0
 
-    with torch.set_grad_enabled(training):
+    with torch.set_grad_enabled(training), tqdm(loader, desc=desc, unit="batch", leave=False) as bar:
 
-        for x, lengths, labels in loader:
+        for x, lengths, labels in bar:
 
             x = x.to(device, non_blocking=True)
             labels = labels.to(device, non_blocking=True)
-            y = F.one_hot(labels, n_classes).float()
 
             if training and alpha > 0:
                 pooled_logits, step_logits = model(x, lengths, return_steps=True)
                 loss = (
-                    alpha * step_loss(step_logits, y, lengths)
-                    + (1 - alpha) * F.binary_cross_entropy_with_logits(pooled_logits, y)
+                    alpha * step_loss(step_logits, labels, lengths)
+                    + (1 - alpha) * F.cross_entropy(pooled_logits, labels)
                 )
             else:
                 pooled_logits = model(x, lengths)
-                loss = F.binary_cross_entropy_with_logits(pooled_logits, y)
+                loss = F.cross_entropy(pooled_logits, labels)
 
             if training:
                 optimizer.zero_grad()
@@ -104,6 +110,10 @@ def run_epoch(model, loader, device, n_classes, alpha, optimizer=None):
             total_loss += loss.item() * len(labels)
             correct += (pooled_logits.argmax(dim=1) == labels).sum().item()
             count += len(labels)
+
+            bar.set_postfix(
+                loss=f"{total_loss / count:.4f}", acc=f"{100 * correct / count:.1f}%", refresh=False
+            )
 
     return total_loss / count, 100 * correct / count
 
@@ -247,8 +257,13 @@ def main():
         if config.SEED is not None:
             seed_epoch(config.SEED, epoch, generator)
 
-        train_loss, train_acc = run_epoch(model, loaders["train"], device, n_classes, alpha, optimizer)
-        val_loss, val_acc = run_epoch(model, loaders["validation"], device, n_classes, alpha)
+        label = f"epoch {epoch}/{config.NUM_EPOCHS}"
+        train_loss, train_acc = run_epoch(
+            model, loaders["train"], device, alpha, optimizer, desc=f"{label} train"
+        )
+        val_loss, val_acc = run_epoch(
+            model, loaders["validation"], device, alpha, desc=f"{label} validation"
+        )
 
         log(
             f"epoch {epoch}/{config.NUM_EPOCHS} | "

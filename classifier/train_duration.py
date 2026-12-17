@@ -161,8 +161,13 @@ def main():
         if config.SEED is not None:
             seed_epoch(config.SEED, epoch, generator)
 
-        train_loss, train_acc = run_epoch(model, loaders["train"], device, n_classes, alpha, optimizer)
-        val_loss, val_acc = run_epoch(model, loaders["validation"], device, n_classes, alpha)
+        label = f"epoch {epoch}/{config.NUM_EPOCHS}"
+        train_loss, train_acc = run_epoch(
+            model, loaders["train"], device, alpha, optimizer, desc=f"{label} train"
+        )
+        val_loss, val_acc = run_epoch(
+            model, loaders["validation"], device, alpha, desc=f"{label} validation"
+        )
 
         log(
             f"epoch {epoch}/{config.NUM_EPOCHS} | "

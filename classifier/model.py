@@ -20,7 +20,7 @@ class PulseLSTM(nn.Module):
         self.attention = nn.Linear(hidden_size, 1)
         self.attention_dropout = nn.Dropout(attention_dropout)
 
-        # One output per class, each used as an independent sigmoid head.
+        # One linear head with a logit per class. The loss and inference apply a softmax over the classes.
         self.heads = nn.Linear(hidden_size, n_classes)
 
     def forward(self, x, lengths, return_steps=False):
